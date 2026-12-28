@@ -1,0 +1,40 @@
+name: RCC Notifier
+
+on:
+  schedule:
+    - cron: "7 * * * *"   # every hour (times are UTC; the bot handles Pacific time)
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run (print messages, don't post to GroupMe)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write   # save state.json back to the repo
+  issues: write     # private notices to the admin
+
+concurrency: notifier
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run bot
+        run: python3 bot.py ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '--dry-run' || '' }}
+        env:
+          BOT_ID: ${{ secrets.BOT_ID }}
+          NPS_API_KEY: ${{ secrets.NPS_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Save state
+        if: always()
+        run: |
+          git config user.name "rcc-notifier-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state.json
+          # If someone pushed an edit while the bot was running, rebase onto it and retry.
+          git diff --cached --quiet || (git commit -m "Update bot state" && (git push || (git pull --rebase && git push)))
